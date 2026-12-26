@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>만능 사진 편집 앱</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #181b22;
+    --panel-2: #222631;
+    --border: #2e3444;
+    --text: #eef1f7;
+    --muted: #98a2b3;
+    --accent: #4f8cff;
+    --accent-hover: #3b78eb;
+    --danger: #ff5c6c;
+    --success: #2ecc71;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  button, label.btn {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 12px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    touch-action: manipulation; user-select: none; white-space: nowrap;
+  }
+  button:active, label.btn:active { transform: scale(0.97); }
+  button.primary, label.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: rgba(255,92,108,0.15); border-color: var(--danger); color: var(--danger); }
+  button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Top bar */
+  .topbar {
+    height: 52px; padding: 0 10px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    flex-shrink: 0; z-index: 20;
+  }
+  .topbar-group { display: flex; align-items: center; gap: 6px; }
+  .file-input-hidden {
+    position: fixed; left: -9999px; top: -9999px; width: 1px; height: 1px; opacity: 0;
+  }
+
+  /* Workspace */
+  .workspace {
+    flex: 1; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background:
+      linear-gradient(45deg, #1b1e26 25%, transparent 25%),
+      linear-gradient(-45deg, #1b1e26 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #1b1e26 75%),
+      linear-gradient(-45deg, transparent 75%, #1b1e26 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    background-color: #12151b;
+    touch-action: none;
+  }
+  #canvas {
+    max-width: 96%; max-height: 96%;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    touch-action: none;
+    display: none;
+  }
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center; padding: 24px; z-index: 5;
+  }
+  .empty-state p { margin: 0; color: var(--muted); font-size: 14px; }
+  .crop-overlay {
+    position: absolute; border: 2px dashed #fff; background: rgba(79,140,255,0.18);
+    pointer-events: none; display: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.45);
+  }
+
+  /* Bottom controls */
+  .controls {
+    background: var(--panel); border-top: 1px solid var(--border);
+    flex-shrink: 0; z-index: 20;
+  }
+  .tool-panel {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    min-height: 62px; display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  }
+  .row {
+    display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 2px;
+  }
+  .row::-webkit-scrollbar { display: none; }
+  .slider-group {
+    display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
+    min-width: 180px; flex: 1;
+  }
+  .slider-group input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .slider-val { width: 34px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type="text"], select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: 13px;
+  }
+  input[type="color"] {
+    width: 34px; height: 34px; border: none; border-radius: 8px; background: none; padding: 0; cursor: pointer;
+  }
+
+  .tabs {
+    display: flex; overflow-x: auto; padding: 6px 8px; gap: 6px;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    flex: 1; min-width: 64px; padding: 8px 6px; font-size: 12px;
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+  }
+  .tab-btn.active { background: var(--panel-2); border-color: var(--accent); color: var(--text); }
+
+  /* Toast */
+  .toast {
+    position: fixed; top: 62px; left: 50%; transform: translateX(-50%);
+    background: rgba(24,27,34,0.95); border: 1px solid var(--border);
+    color: #fff; padding: 9px 14px; border-radius: 999px;
+    font-size: 13px; z-index: 9999; pointer-events: none;
+    opacity: 0; transition: opacity 0.2s; max-width: 90vw; text-align: center;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+    width: 100%; max-width: 420px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    max-height: 92vh; overflow-y: auto;
+  }
+  .modal h3 { margin: 0; font-size: 16px; }
+  .save-preview {
+    width: 100%; max-height: 240px; object-fit: contain;
+    background: #12151b; border-radius: 10px; border: 1px solid var(--border);
+  }
+  .hint { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.45; }
+
+  /* Fullscreen image viewer fallback */
+  .fullscreen-viewer {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.95);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 200; padding: 16px; gap: 12px;
+  }
+  .fullscreen-viewer.open { display: flex; }
+  .fullscreen-viewer img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 8px; }
+</style>
+</head>
+<body>
+
+<input id="fileInput" class="file-input-hidden" type="file" accept="image/*" />
+
+<!-- Top Bar -->
+<div class="topbar">
+  <div class="topbar-group">
+    <label for="fileInput" class="btn primary" style="z-index:30;">📷 불러오기</label>
+    <button id="undoBtn" disabled title="실행 취소">↩️</button>
+    <button id="redoBtn" disabled title="다시 실행">↪️</button>
+  </div>
+  <div class="topbar-group">
+    <button id="compareBtn" disabled>원본 비교</button>
+    <button id="saveBtn" class="primary" disabled>💾 저장</button>
+  </div>
+</div>
+
+<!-- Workspace -->
+<div class="workspace" id="workspace">
+  <div class="empty-state" id="emptyState">
+    <div style="font-size:40px;">🖼️</div>
+    <p>사진을 불러와 편집을 시작하세요.<br>자르기 · 배경 제거 · 왜곡 · 필터 · 텍스트 지원</p>
+    <label for="fileInput" class="btn primary" style="padding:12px 20px; font-size:15px; z-index:30;">사진 선택하기</label>
+  </div>
+  <canvas id="canvas"></canvas>
+  <div class="crop-overlay" id="cropOverlay"></div>
+</div>
+
+<!-- Bottom Controls -->
+<div class="controls">
+  <div class="tool-panel" id="toolPanel"></div>
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="transform">변형/자르기</button>
+    <button class="tab-btn" data-tab="bg">배경제거</button>
+    <button class="tab-btn" data-tab="liquify">왜곡</button>
+    <button class="tab-btn" data-tab="adjust">보정/필터</button>
+    <button class="tab-btn" data-tab="draw">그리기/글씨</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Save Modal -->
+<div class="modal-backdrop" id="saveModal">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3>사진 저장하기</h3>
+      <button id="closeSaveModal">닫기</button>
+    </div>
+    <img id="savePreviewImg" class="save-preview" alt="미리보기" />
+    <p class="hint">💡 모바일에서는 위 미리보기 이미지를 <b>꾹 눌러</b> '이미지 저장 / 사진에 저장'을 선택하거나 아래 버튼을 이용하세요.</p>
+    <div class="row">
+      <select id="saveFormat" style="flex:1;">
+        <option value="image/png">PNG (투명 유지)</option>
+        <option value="image/jpeg">JPG (용량 작음)</option>
+      </select>
+      <div class="slider-group" id="jpgQualityWrap" style="display:none;">
+        <span>화질</span>
+        <input type="range" id="jpgQuality" min="50" max="100" value="92" />
+        <span class="slider-val" id="jpgQualityVal">92%</span>
+      </div>
+    </div>
+    <button id="shareSaveBtn" class="primary" style="width:100%; padding:11px;">📤 공유 / 갤러리로 저장</button>
+    <button id="openTabBtn" style="width:100%; padding:11px;">🔗 새 탭에서 이미지 열기</button>
+    <button id="downloadFileBtn" style="width:100%; padding:11px;">⬇️ 파일로 다운로드</button>
+  </div>
+</div>
+
+<!-- Fullscreen viewer fallback -->
+<div class="fullscreen-viewer" id="fullscreenViewer">
+  <p class="hint" style="color:#fff; font-size:14px;">이미지를 <b>꾹 눌러</b> 기기에 저장하세요.</p>
+  <img id="fullscreenImg" alt="편집된 이미지" />
+  <button id="closeFullscreen" class="primary">닫기</button>
+</div>
+
+<script>
+(() => {
+  const MAX_DIM = 2048;
+  const fileInput = document.getElementById('fileInput');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const workspace = document.getElementById('workspace');
+  const emptyState = document.getElementById('emptyState');
+  const cropOverlay = document.getElementById('cropOverlay');
+  const toolPanel = document.getElementById('toolPanel');
+  const toastEl = document.getElementById('toast');
+
+  const undoBtn = document.getElementById('undoBtn');
+  const redoBtn = document.getElementById('redoBtn');
+  const compareBtn = document.getElementById('compareBtn');
+  const saveBtn = document.getElementById('saveBtn');
+
+  let hasImage = false;
+  let originalDataUrl = '';
+  let history = [];
+  let historyIdx = -1;
+  let activeTab = 'transform';
+
+  // Tool states
+  let cropMode = false;
+  let cropRatio = 'free';
+  let cropRect = null;
+  let isCropping = false;
+  let cropStart = null;
+
+  let bgMode = 'wand'; // wand, erase, restore
+  let wandTolerance = 32;
+  let brushSize = 28;
+  let restoreSourceCanvas = null;
+
+  let liquifyMode = 'push'; // push, bloat, pinch
+  let liquifyRadius = 48;
+  let liquifyStrength = 0.45;
+  let lastPtr = null;
+
+  let adj = { brightness: 100, contrast: 100, saturate: 100, hue: 0, blur: 0 };
+  let adjBaseDataUrl = null;
+
+  let drawMode = 'pen'; // pen, text
+  let penColor = '#ff5c6c';
+  let penSize = 8;
+  let textInputVal = '텍스트';
+  let textColor = '#ffffff';
+  let textSize = 48;
+
+  let isDrawing = false;
+
+  function showToast(msg, ms = 2600) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
+
+  function updateButtons() {
+    undoBtn.disabled = historyIdx <= 0;
+    redoBtn.disabled = historyIdx < 0 || historyIdx >= history.length - 1;
+    compareBtn.disabled = !hasImage;
+    saveBtn.disabled = !hasImage;
+  }
+
+  function pushHistory() {
+    if (!hasImage) return;
+    const snap = canvas.toDataURL('image/png');
+    history = history.slice(0, historyIdx + 1);
+    history.push(snap);
+    if (history.length > 20) history.shift();
+    else historyIdx++;
+    updateButtons();
+  }
+
+  function restoreFromDataUrl(dataUrl, cb) {
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.width;
+      canvas.height = img.height;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      if (cb) cb();
+    };
+    img.onerror = () => showToast('이미지 복원 중 오류가 발생했습니다.');
+    img.src = dataUrl;
+  }
+
+  function applyLoadedImage(source, width, height) {
+    let w = width, h = height;
+    if (w > MAX_DIM || h > MAX_DIM) {
+      const scale = MAX_DIM / Math.max(w, h);
+      w = Math.round(w * scale);
+      h = Math.round(h * scale);
+    }
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+
+    // Keep clean copy for restore brush
+    restoreSourceCanvas = document.createElement('canvas');
+    restoreSourceCanvas.width = w;
+    restoreSourceCanvas.height = h;
+    restoreSourceCanvas.getContext('2d').drawImage(canvas, 0, 0);
+
+    hasImage = true;
+    emptyState.style.display = 'none';
+    canvas.style.display = 'block';
+    originalDataUrl = canvas.toDataURL('image/png');
+    history = [originalDataUrl];
+    historyIdx = 0;
+    adj = { brightness: 100, contrast: 100, saturate: 100, hue: 0, blur: 0 };
+    adjBaseDataUrl = null;
+    updateButtons();
+    showToast(`사진 불러오기 완료 (${w}×${h})`);
+  }
+
+  // Robust 3-step image loader for mobile browsers
+  async function loadImageFile(file) {
+    if (!file) return;
+    const name = (file.name || '').toLowerCase();
+    const isLikelyImg = (file.type && file.type.startsWith('image/')) ||
+      /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/.test(name) ||
+      !file.type;
+
+    if (!isLikelyImg) {
+      showToast('이미지 파일만 불러올 수 있습니다.');
+      return;
+    }
+
+    showToast('사진을 불러오는 중...', 1500);
+
+    // 1) createImageBitmap
+    if (window.createImageBitmap) {
+      try {
+        const bitmap = await createImageBitmap(file);
+        applyLoadedImage(bitmap, bitmap.width, bitmap.height);
+        bitmap.close && bitmap.close();
+        return;
+      } catch (e) {
+        console.warn('createImageBitmap failed, trying FileReader:', e);
+      }
+    }
+
+    // 2) FileReader
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error('FileReader error'));
+        reader.readAsDataURL(file);
+      });
+      await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => { applyLoadedImage(img, img.width, img.height); resolve(); };
+        img.onerror = () => reject(new Error('Image decode failed'));
+        img.src = dataUrl;
+      });
+      return;
+    } catch (e) {
+      console.warn('FileReader failed, trying ObjectURL:', e);
+    }
+
+    // 3) URL.createObjectURL
+    let objUrl = '';
+    try {
+      objUrl = URL.createObjectURL(file);
+      await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => { applyLoadedImage(img, img.width, img.height); resolve(); };
+        img.onerror = () => reject(new Error('ObjectURL decode failed'));
+        img.src = objUrl;
+      });
+    } catch (e) {
+      console.error('All image load methods failed:', e);
+      alert('사진을 불러오지 못했습니다.\n오류: ' + (e && e.message ? e.message : e));
+    } finally {
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    }
+  }
+
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) loadImageFile(file);
+    fileInput.value = '';
+  });
+
+  // Drag & drop for PC
+  workspace.addEventListener('dragover', (e) => { e.preventDefault(); });
+  workspace.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) loadImageFile(file);
+  });
+
+  // Undo / Redo / Compare
+  undoBtn.addEventListener('click', () => {
+    if (historyIdx > 0) {
+      historyIdx--;
+      restoreFromDataUrl(history[historyIdx]);
+      updateButtons();
+    }
+  });
+  redoBtn.addEventListener('click', () => {
+    if (historyIdx < history.length - 1) {
+      historyIdx++;
+      restoreFromDataUrl(history[historyIdx]);
+      updateButtons();
+    }
+  });
+  let beforeCompareUrl = null;
+  const startCompare = () => {
+    if (!hasImage || beforeCompareUrl) return;
+    beforeCompareUrl = canvas.toDataURL('image/png');
+    restoreFromDataUrl(originalDataUrl);
+  };
+  const endCompare = () => {
+    if (!beforeCompareUrl) return;
+    const url = beforeCompareUrl;
+    beforeCompareUrl = null;
+    restoreFromDataUrl(url);
+  };
+  compareBtn.addEventListener('pointerdown', startCompare);
+  compareBtn.addEventListener('pointerup', endCompare);
+  compareBtn.addEventListener('pointerleave', endCompare);
+  compareBtn.addEventListener('pointercancel', endCompare);
+
+  // Canvas coordinate helper
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+    return { x, y, clientX: e.clientX, clientY: e.clientY, rect };
+  }
+
+  // Transform helpers
+  function flipCanvas(horizontal) {
+    if (!hasImage) return;
+    const temp = document.createElement('canvas');
+    temp.width = canvas.width; temp.height = canvas.height;
+    const tctx = temp.getContext('2d');
+    tctx.translate(horizontal ? canvas.width : 0, horizontal ? 0 : canvas.height);
+    tctx.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
+    tctx.drawImage(canvas, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(temp, 0, 0);
+    pushHistory();
+  }
+  function rotate90(dir) {
+    if (!hasImage) return;
+    const temp = document.createElement('canvas');
+    temp.width = canvas.height; temp.height = canvas.width;
+    const tctx = temp.getContext('2d');
+    tctx.translate(temp.width / 2, temp.height / 2);
+    tctx.rotate(dir * Math.PI / 2);
+    tctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    canvas.width = temp.width; canvas.height = temp.height;
+    ctx.drawImage(temp, 0, 0);
+    pushHistory();
+  }
+  function applyCrop() {
+    if (!hasImage || !cropRect || cropRect.w < 10 || cropRect.h < 10) {
+      showToast('자르기 영역을 드래그해서 선택하세요.');
+      return;
+    }
+    const { x, y, w, h } = cropRect;
+    const temp = document.createElement('canvas');
+    temp.width = Math.round(w); temp.height = Math.round(h);
+    temp.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, temp.width, temp.height);
+    canvas.width = temp.width; canvas.height = temp.height;
+    ctx.drawImage(temp, 0, 0);
+    cropOverlay.style.display = 'none';
+    cropRect = null;
+    cropMode = false;
+    pushHistory();
+    renderPanel();
+    showToast('자르기 완료');
+  }
+
+  // Magic wand flood fill
+  function magicWand(sx, sy) {
+    sx = Math.floor(sx); sy = Math.floor(sy);
+    if (sx < 0 || sy < 0 || sx >= canvas.width || sy >= canvas.height) return;
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imgData.data;
+    const w = canvas.width, h = canvas.height;
+    const startIdx = (sy * w + sx) * 4;
+    const tr = d[startIdx], tg = d[startIdx + 1], tb = d[startIdx + 2], ta = d[startIdx + 3];
+    if (ta === 0) return;
+    const tol = wandTolerance * wandTolerance * 3;
+    const visited = new Uint8Array(w * h);
+    const stack = [sx, sy];
+    visited[sy * w + sx] = 1;
+    while (stack.length > 0) {
+      const y = stack.pop();
+      const x = stack.pop();
+      const i = (y * w + x) * 4;
+      d[i + 3] = 0;
+      const neighbors = [[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
+      for (const [nx, ny] of neighbors) {
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+          const ni = ny * w + nx;
+          if (!visited[ni]) {
+            const p = ni * 4;
+            const dr = d[p] - tr, dg = d[p+1] - tg, db = d[p+2] - tb;
+            if (dr*dr + dg*dg + db*db <= tol) {
+              visited[ni] = 1;
+              stack.push(nx, ny);
+            }
+          }
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    pushHistory();
+  }
+
+  // Liquify brush
+  function applyLiquify(cx, cy, dx, dy) {
+    const r = Math.round(liquifyRadius);
+    const x0 = Math.max(0, Math.floor(cx - r));
+    const y0 = Math.max(0, Math.floor(cy - r));
+    const x1 = Math.min(canvas.width, Math.ceil(cx + r));
+    const y1 = Math.min(canvas.height, Math.ceil(cy + r));
+    const w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return;
+    const src = ctx.getImageData(x0, y0, w, h);
+    const dst = ctx.createImageData(w, h);
+    dst.data.set(src.data);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const px = x0 + x - cx;
+        const py = y0 + y - cy;
+        const dist = Math.hypot(px, py);
+        if (dist >= r) continue;
+        const norm = 1 - dist / r;
+        const falloff = norm * norm;
+        let sx = x, sy = y;
+        if (liquifyMode === 'push') {
+          sx = x - dx * falloff * liquifyStrength * 1.4;
+          sy = y - dy * falloff * liquifyStrength * 1.4;
+        } else if (liquifyMode === 'bloat') {
+          const factor = 1 - falloff * liquifyStrength * 0.55;
+          sx = (cx + px * factor) - x0;
+          sy = (cy + py * factor) - y0;
+        } else if (liquifyMode === 'pinch') {
+          const factor = 1 + falloff * liquifyStrength * 0.65;
+          sx = (cx + px * factor) - x0;
+          sy = (cy + py * factor) - y0;
+        }
+        const ix = Math.max(0, Math.min(w - 1, Math.round(sx)));
+        const iy = Math.max(0, Math.min(h - 1, Math.round(sy)));
+        const di = (y * w + x) * 4;
+        const si = (iy * w + ix) * 4;
+        dst.data[di] = src.data[si];
+        dst.data[di+1] = src.data[si+1];
+        dst.data[di+2] = src.data[si+2];
+        dst.data[di+3] = src.data[si+3];
+      }
+    }
+    ctx.putImageData(dst, x0, y0);
+  }
+
+  // Filter apply
+  function applyAdjustments() {
+    if (!hasImage) return;
+    if (!adjBaseDataUrl) adjBaseDataUrl = canvas.toDataURL('image/png');
+    const img = new Image();
+    img.onload = () => {
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.filter = `brightness(${adj.brightness}%) contrast(${adj.contrast}%) saturate(${adj.saturate}%) hue-rotate(${adj.hue}deg) blur(${adj.blur}px)`;
+      ctx.drawImage(img, 0, 0);
+      ctx.restore();
+    };
+    img.src = adjBaseDataUrl;
+  }
+
+  // Canvas pointer events
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!hasImage) return;
+    canvas.setPointerCapture(e.pointerId);
+    const pos = getCanvasPos(e);
+    lastPtr = pos;
+
+    if (activeTab === 'transform' && cropMode) {
+      isCropping = true;
+      cropStart = pos;
+      cropRect = { x: pos.x, y: pos.y, w: 0, h: 0 };
+      cropOverlay.style.display = 'block';
+    } else if (activeTab === 'bg') {
+      if (bgMode === 'wand') {
+        magicWand(pos.x, pos.y);
+      } else {
+        isDrawing = true;
+        paintBgBrush(pos.x, pos.y);
+      }
+    } else if (activeTab === 'liquify') {
+      isDrawing = true;
+      if (liquifyMode !== 'push') applyLiquify(pos.x, pos.y, 0, 0);
+    } else if (activeTab === 'draw') {
+      if (drawMode === 'pen') {
+        isDrawing = true;
+        ctx.save();
+        ctx.strokeStyle = penColor;
+        ctx.lineWidth = penSize;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+      } else if (drawMode === 'text') {
+        ctx.save();
+        ctx.font = `bold ${textSize}px sans-serif`;
+        ctx.fillStyle = textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(textInputVal || '텍스트', pos.x, pos.y);
+        ctx.restore();
+        pushHistory();
+      }
+    }
+  });
+
+  function paintBgBrush(x, y) {
+    ctx.save();
+    if (bgMode === 'erase') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (bgMode === 'restore' && restoreSourceCanvas) {
+      ctx.beginPath();
+      ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(restoreSourceCanvas, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!hasImage) return;
+    const pos = getCanvasPos(e);
+
+    if (isCropping && cropStart) {
+      const wsRect = workspace.getBoundingClientRect();
+      let dx = pos.x - cropStart.x;
+      let dy = pos.y - cropStart.y;
+      if (cropRatio !== 'free') {
+        const [rw, rh] = cropRatio.split(':').map(Number);
+        const ratio = rw / rh;
+        if (Math.abs(dx) / Math.abs(dy || 1) > ratio) {
+          dy = Math.sign(dy || 1) * Math.abs(dx) / ratio;
+        } else {
+          dx = Math.sign(dx || 1) * Math.abs(dy) * ratio;
+        }
+      }
+      const x = Math.min(cropStart.x, cropStart.x + dx);
+      const y = Math.min(cropStart.y, cropStart.y + dy);
+      const w = Math.abs(dx);
+      const h = Math.abs(dy);
+      cropRect = { x, y, w, h };
+      const scaleX = pos.rect.width / canvas.width;
+      const scaleY = pos.rect.height / canvas.height;
+      cropOverlay.style.left = (pos.rect.left - wsRect.left + x * scaleX) + 'px';
+      cropOverlay.style.top = (pos.rect.top - wsRect.top + y * scaleY) + 'px';
+      cropOverlay.style.width = (w * scaleX) + 'px';
+      cropOverlay.style.height = (h * scaleY) + 'px';
+    } else if (isDrawing && activeTab === 'bg' && bgMode !== 'wand') {
+      paintBgBrush(pos.x, pos.y);
+    } else if (isDrawing && activeTab === 'liquify' && lastPtr) {
+      applyLiquify(pos.x, pos.y, pos.x - lastPtr.x, pos.y - lastPtr.y);
+    } else if (isDrawing && activeTab === 'draw' && drawMode === 'pen') {
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    }
+    lastPtr = pos;
+  });
+
+  function endPointer() {
+    if (isCropping) {
+      isCropping = false;
+    } else if (isDrawing) {
+      isDrawing = false;
+      if (activeTab === 'draw' && drawMode === 'pen') ctx.restore();
+      pushHistory();
+    }
+    lastPtr = null;
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeTab = btn.dataset.tab;
+      cropMode = false;
+      cropOverlay.style.display = 'none';
+      if (activeTab === 'adjust') adjBaseDataUrl = hasImage ? canvas.toDataURL('image/png') : null;
+      renderPanel();
+    });
+  });
+
+  function renderPanel() {
+    toolPanel.innerHTML = '';
+    if (activeTab === 'transform') {
+      const r1 = document.createElement('div'); r1.className = 'row';
+      r1.innerHTML = `
+        <button id="flipH">↔ 좌우반전</button>
+        <button id="flipV">↕ 상하반전</button>
+        <button id="rotL">↺ 90°</button>
+        <button id="rotR">↻ 90°</button>
+        <button id="toggleCrop" class="${cropMode ? 'active' : ''}">✂️ 자르기</button>
+        ${cropMode ? `<button id="applyCropBtn" class="primary">적용</button>` : ''}
+      `;
+      toolPanel.appendChild(r1);
+      r1.querySelector('#flipH').onclick = () => flipCanvas(true);
+      r1.querySelector('#flipV').onclick = () => flipCanvas(false);
+      r1.querySelector('#rotL').onclick = () => rotate90(-1);
+      r1.querySelector('#rotR').onclick = () => rotate90(1);
+      r1.querySelector('#toggleCrop').onclick = () => {
+        cropMode = !cropMode;
+        cropOverlay.style.display = 'none';
+        renderPanel();
+        if (cropMode) showToast('화면에서 자를 영역을 드래그하세요.');
+      };
+      if (cropMode) {
+        r1.querySelector('#applyCropBtn').onclick = applyCrop;
+        const r2 = document.createElement('div'); r2.className = 'row';
+        ['free','1:1','4:3','16:9','9:16'].forEach(ratio => {
+          const b = document.createElement('button');
+          b.textContent = ratio === 'free' ? '자유' : ratio;
+          if (cropRatio === ratio) b.classList.add('active');
+          b.onclick = () => { cropRatio = ratio; renderPanel(); };
+          r2.appendChild(b);
+        });
+        toolPanel.appendChild(r2);
+      }
+    } else if (activeTab === 'bg') {
+      const r1 = document.createElement('div'); r1.className = 'row';
+      r1.innerHTML = `
+        <button data-m="wand" class="${bgMode==='wand'?'active':''}">🪄 마술봉</button>
+        <button data-m="erase" class="${bgMode==='erase'?'active':''}">🧽 지우개</button>
+        <button data-m="restore" class="${bgMode==='restore'?'active':''}">🖌 복구</button>
+      `;
+      r1.querySelectorAll('button').forEach(b => b.onclick = () => { bgMode = b.dataset.m; renderPanel(); });
+      toolPanel.appendChild(r1);
+      const r2 = document.createElement('div'); r2.className = 'row';
+      if (bgMode === 'wand') {
+        r2.innerHTML = `<div class="slider-group"><span>허용 오차</span><input type="range" id="tol" min="5" max="100" value="${wandTolerance}"><span class="slider-val">${wandTolerance}</span></div>`;
+        const inp = r2.querySelector('#tol');
+        inp.oninput = () => { wandTolerance = +inp.value; r2.querySelector('.slider-val').textContent = wandTolerance; };
+      } else {
+        r2.innerHTML = `<div class="slider-group"><span>브러시 크기</span><input type="range" id="bs" min="8" max="120" value="${brushSize}"><span class="slider-val">${brushSize}</span></div>`;
+        const inp = r2.querySelector('#bs');
+        inp.oninput = () => { brushSize = +inp.value; r2.querySelector('.slider-val').textContent = brushSize; };
+      }
+      toolPanel.appendChild(r2);
+    } else if (activeTab === 'liquify') {
+      const r1 = document.createElement('div'); r1.className = 'row';
+      r1.innerHTML = `
+        <button data-m="push" class="${liquifyMode==='push'?'active':''}">👆 밀기</button>
+        <button data-m="bloat" class="${liquifyMode==='bloat'?'active':''}">🫧 부풀리기</button>
+        <button data-m="pinch" class="${liquifyMode==='pinch'?'active':''}">🤏 오므리기</button>
+      `;
+      r1.querySelectorAll('button').forEach(b => b.onclick = () => { liquifyMode = b.dataset.m; renderPanel(); });
+      toolPanel.appendChild(r1);
+      const r2 = document.createElement('div'); r2.className = 'row';
+      r2.innerHTML = `
+        <div class="slider-group"><span>크기</span><input type="range" id="lr" min="16" max="120" value="${liquifyRadius}"><span class="slider-val">${liquifyRadius}</span></div>
+        <div class="slider-group"><span>강도</span><input type="range" id="ls" min="10" max="100" value="${Math.round(liquifyStrength*100)}"><span class="slider-val">${Math.round(liquifyStrength*100)}%</span></div>
+      `;
+      r2.querySelector('#lr').oninput = (e) => { liquifyRadius = +e.target.value; r2.querySelectorAll('.slider-val')[0].textContent = liquifyRadius; };
+      r2.querySelector('#ls').oninput = (e) => { liquifyStrength = +e.target.value / 100; r2.querySelectorAll('.slider-val')[1].textContent = e.target.value + '%'; };
+      toolPanel.appendChild(r2);
+    } else if (activeTab === 'adjust') {
+      const r1 = document.createElement('div'); r1.className = 'row';
+      const presets = [
+        { name: '원본', v: { brightness:100, contrast:100, saturate:100, hue:0, blur:0 } },
+        { name: '흑백', v: { brightness:100, contrast:115, saturate:0, hue:0, blur:0 } },
+        { name: '선명', v: { brightness:105, contrast:125, saturate:135, hue:0, blur:0 } },
+        { name: '빈티지', v: { brightness:95, contrast:90, saturate:75, hue:18, blur:0 } },
+        { name: '시원하게', v: { brightness:102, contrast:105, saturate:110, hue:190, blur:0 } }
+      ];
+      presets.forEach(p => {
+        const b = document.createElement('button'); b.textContent = p.name;
+        b.onclick = () => { adj = { ...p.v }; applyAdjustments(); renderPanel(); };
+        r1.appendChild(b);
+      });
+      const done = document.createElement('button'); done.className = 'primary'; done.textContent = '확정';
+      done.onclick = () => { pushHistory(); adjBaseDataUrl = canvas.toDataURL('image/png'); showToast('보정이 적용되었습니다.'); };
+      r1.appendChild(done);
+      toolPanel.appendChild(r1);
+
+      const r2 = document.createElement('div'); r2.className = 'row';
+      const sliders = [
+        ['brightness','밝기',50,150,'%'],
+        ['contrast','대비',50,180,'%'],
+        ['saturate','채도',0,200,'%'],
+        ['hue','색조',0,360,'°'],
+        ['blur','흐림',0,12,'px']
+      ];
+      sliders.forEach(([k, label, min, max, unit]) => {
+        const g = document.createElement('div'); g.className = 'slider-group';
+        g.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" value="${adj[k]}"><span class="slider-val">${adj[k]}${unit}</span>`;
+        const inp = g.querySelector('input');
+        inp.oninput = () => { adj[k] = +inp.value; g.querySelector('.slider-val').textContent = adj[k] + unit; applyAdjustments(); };
+        r2.appendChild(g);
+      });
+      toolPanel.appendChild(r2);
+    } else if (activeTab === 'draw') {
+      const r1 = document.createElement('div'); r1.className = 'row';
+      r1.innerHTML = `
+        <button data-m="pen" class="${drawMode==='pen'?'active':''}">✏️ 펜</button>
+        <button data-m="text" class="${drawMode==='text'?'active':''}">🔤 텍스트 찍기</button>
+      `;
+      r1.querySelectorAll('button').forEach(b => b.onclick = () => { drawMode = b.dataset.m; renderPanel(); });
+      toolPanel.appendChild(r1);
+      const r2 = document.createElement('div'); r2.className = 'row';
+      if (drawMode === 'pen') {
+        r2.innerHTML = `<input type="color" id="pc" value="${penColor}"><div class="slider-group"><span>굵기</span><input type="range" id="ps" min="2" max="40" value="${penSize}"><span class="slider-val">${penSize}</span></div>`;
+        r2.querySelector('#pc').oninput = (e) => penColor = e.target.value;
+        r2.querySelector('#ps').oninput = (e) => { penSize = +e.target.value; r2.querySelector('.slider-val').textContent = penSize; };
+      } else {
+        r2.innerHTML = `<input type="text" id="ti" value="${textInputVal}" placeholder="문구 입력" style="width:120px;"><input type="color" id="tc" value="${textColor}"><div class="slider-group"><span>크기</span><input type="range" id="ts" min="18" max="120" value="${textSize}"><span class="slider-val">${textSize}</span></div>`;
+        r2.querySelector('#ti').oninput = (e) => textInputVal = e.target.value;
+        r2.querySelector('#tc').oninput = (e) => textColor = e.target.value;
+        r2.querySelector('#ts').oninput = (e) => { textSize = +e.target.value; r2.querySelector('.slider-val').textContent = textSize; };
+      }
+      toolPanel.appendChild(r2);
+    }
+  }
+  renderPanel();
+
+  // Save Modal Logic
+  const saveModal = document.getElementById('saveModal');
+  const savePreviewImg = document.getElementById('savePreviewImg');
+  const saveFormat = document.getElementById('saveFormat');
+  const jpgQualityWrap = document.getElementById('jpgQualityWrap');
+  const jpgQuality = document.getElementById('jpgQuality');
+  const jpgQualityVal = document.getElementById('jpgQualityVal');
+  const fullscreenViewer = document.getElementById('fullscreenViewer');
+  const fullscreenImg = document.getElementById('fullscreenImg');
+
+  function getExportDataUrl() {
+    const mime = saveFormat.value;
+    const q = +jpgQuality.value / 100;
+    return mime === 'image/jpeg' ? canvas.toDataURL('image/jpeg', q) : canvas.toDataURL('image/png');
+  }
+  function refreshSavePreview() {
+    if (!hasImage) return;
+    jpgQualityWrap.style.display = saveFormat.value === 'image/jpeg' ? 'flex' : 'none';
+    savePreviewImg.src = getExportDataUrl();
+  }
+  saveBtn.addEventListener('click', () => {
+    if (!hasImage) return;
+    refreshSavePreview();
+    saveModal.classList.add('open');
+  });
+  document.getElementById('closeSaveModal').onclick = () => saveModal.classList.remove('open');
+  saveFormat.onchange = refreshSavePreview;
+  jpgQuality.oninput = () => { jpgQualityVal.textContent = jpgQuality.value + '%'; refreshSavePreview(); };
+
+  function dataUrlToBlob(dataUrl) {
+    const [head, body] = dataUrl.split(',');
+    const mime = head.match(/:(.*?);/)[1];
+    const bin = atob(body);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  document.getElementById('shareSaveBtn').onclick = async () => {
+    const ext = saveFormat.value === 'image/jpeg' ? 'jpg' : 'png';
+    const blob = dataUrlToBlob(getExportDataUrl());
+    const file = new File([blob], `edited_photo_${Date.now()}.${ext}`, { type: blob.type });
+    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try {
+        await navigator.share({ files: [file], title: '편집된 사진' });
+        showToast('공유 시트를 열었습니다.');
+      } catch (e) {
+        if (e.name !== 'AbortError') showToast('공유를 지원하지 않는 환경입니다.');
+      }
+    } else {
+      showToast('이 브라우저는 직접 공유를 지원하지 않습니다. 위 이미지를 꾹 눌러 저장하세요.');
+    }
+  };
+
+  document.getElementById('openTabBtn').onclick = () => {
+    const url = getExportDataUrl();
+    const w = window.open();
+    if (w && w.document) {
+      w.document.write(`<title>편집된 사진</title><body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;min-height:100vh;"><img src="${url}" style="max-width:100%;max-height:100vh;"/></body>`);
+      w.document.close();
+    } else {
+      fullscreenImg.src = url;
+      fullscreenViewer.classList.add('open');
+    }
+  };
+  document.getElementById('closeFullscreen').onclick = () => fullscreenViewer.classList.remove('open');
+
+  document.getElementById('downloadFileBtn').onclick = () => {
+    const ext = saveFormat.value === 'image/jpeg' ? 'jpg' : 'png';
+    const a = document.createElement('a');
+    a.href = getExportDataUrl();
+    a.download = `edited_photo_${Date.now()}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('다운로드 요청을 보냈습니다.');
+  };
+})();
+</script>
+</body>
+</html>
